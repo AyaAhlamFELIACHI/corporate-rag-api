@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG // Console d'index documentaire</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #10131A;
+    --surface: #1A1E27;
+    --surface-raised: #212632;
+    --border: #2B3140;
+    --border-soft: #232838;
+    --text: #E9EAEE;
+    --text-dim: #9AA0AC;
+    --text-faint: #5D6472;
+    --accent: #E8B34C;
+    --accent-dim: #B98E3A;
+    --accent-soft: rgba(232, 179, 76, 0.10);
+    --success: #6FCF97;
+    --success-soft: rgba(111, 207, 151, 0.12);
+    --error: #E8735C;
+    --error-soft: rgba(232, 115, 92, 0.12);
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --sans: 'IBM Plex Sans', -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    background-image:
+      radial-gradient(circle at 1px 1px, rgba(255,255,255,0.035) 1px, transparent 0);
+    background-size: 28px 28px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+
+  a { color: var(--accent); }
+
+  /* ---------- Layout ---------- */
+  .shell {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    height: 100vh;
+  }
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100vh; }
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow-y: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .brand-mark {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: 0.06em;
+  }
+  .brand-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-faint);
+  }
+
+  .panel-label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--text-faint);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .panel-label::before {
+    content: "";
+    width: 6px; height: 1px;
+    background: var(--text-faint);
+  }
+
+  input, button, textarea {
+    font-family: var(--sans);
+    font-size: 13px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .field label {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .field input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 4px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field input:focus {
+    border-color: var(--accent);
+  }
+  .field input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .btn {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    padding: 9px 14px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--surface-raised);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--text-dim); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #1A1305;
+  }
+  .btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+  .btn-primary:disabled, .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-block { width: 100%; }
+  .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-faint);
+    padding: 4px 6px;
+  }
+  .btn-ghost:hover { color: var(--text-dim); }
+
+  .error-msg {
+    font-size: 12px;
+    color: var(--error);
+    background: var(--error-soft);
+    border: 1px solid rgba(232, 115, 92, 0.3);
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin-top: 8px;
+    display: none;
+  }
+  .error-msg.visible { display: block; }
+
+  /* ---------- User badge ---------- */
+  .user-badge {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 12px;
+  }
+  .user-badge-name {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text);
+  }
+  .user-badge-dept {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 2px;
+  }
+
+  /* ---------- Dropzone ---------- */
+  .dropzone {
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    padding: 18px 12px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text-dim);
+  }
+  .dropzone input[type=file] { display: none; }
+
+  .doc-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .doc-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 7px 8px;
+    background: var(--bg);
+    border: 1px solid var(--border-soft);
+    border-radius: 4px;
+  }
+  .doc-item-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+  }
+  .doc-status {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .doc-status.processing { color: var(--accent); background: var(--accent-soft); }
+  .doc-status.indexed { color: var(--success); background: var(--success-soft); }
+  .doc-status.failed { color: var(--error); background: var(--error-soft); }
+
+  .api-config {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-soft);
+  }
+  .api-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--text-faint);
+    flex-shrink: 0;
+  }
+  .dot.ok { background: var(--success); box-shadow: 0 0 6px var(--success); }
+  .dot.down { background: var(--error); }
+
+  /* ---------- Main / conversation ---------- */
+  .main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  @media (max-width: 860px) { .main { height: auto; } }
+
+  .topbar {
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--border-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .topbar-title {
+    font-size: 14px;
+    color: var(--text-dim);
+  }
+  .topbar-title strong { color: var(--text); font-weight: 600; }
+
+  .stream {
+    flex: 1;
+    overflow-y: auto;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .empty-state {
+    margin: auto;
+    text-align: center;
+    max-width: 380px;
+    color: var(--text-faint);
+  }
+  .empty-state-mark {
+    font-family: var(--mono);
+    font-size: 28px;
+    color: var(--border);
+    margin-bottom: 10px;
+  }
+  .empty-state p { font-size: 13px; line-height: 1.6; }
+
+  .msg { max-width: 720px; }
+  .msg-user { align-self: flex-end; margin-left: auto; }
+  .msg-user .msg-bubble {
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+    border-radius: 8px 8px 2px 8px;
+    padding: 10px 14px;
+    font-size: 13.5px;
+  }
+  .msg-assistant .msg-bubble {
+    padding: 2px 0 0 0;
+    font-size: 14px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+  }
+  .cursor {
+    display: inline-block;
+    width: 7px; height: 15px;
+    background: var(--accent);
+    margin-left: 2px;
+    vertical-align: middle;
+    animation: blink 1s step-start infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .sources {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sources-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-faint);
+    margin-bottom: 2px;
+  }
+  .source-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+    border-left: 2px solid var(--accent-dim);
+    border-radius: 3px;
+    padding: 8px 10px;
+    font-size: 12px;
+    opacity: 0;
+    animation: fadeIn 0.3s ease forwards;
+  }
+  @keyframes fadeIn { to { opacity: 1; } }
+  .source-doc { color: var(--text-dim); font-family: var(--mono); flex-shrink: 0; }
+  .source-page { color: var(--text-faint); flex-shrink: 0; }
+  .source-excerpt { color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .source-score {
+    flex-shrink: 0;
+    width: 40px;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .source-score-fill { height: 100%; background: var(--accent); }
+
+  .cache-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--success);
+    margin-top: 8px;
+    display: none;
+  }
+  .cache-badge.visible { display: inline-block; }
+
+  /* ---------- Composer ---------- */
+  .composer {
+    border-top: 1px solid var(--border-soft);
+    padding: 16px 28px 20px;
+  }
+  .composer-row {
+    display: flex;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 4px 4px 14px;
+    transition: border-color 0.15s;
+  }
+  .composer-row:focus-within { border-color: var(--accent); }
+  .composer-row input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 14px;
+    padding: 10px 0;
+  }
+  .composer-row input::placeholder { color: var(--text-faint); }
+  .composer-hint {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-faint);
+    margin-top: 8px;
+  }
+
+  .locked-notice {
+    margin: auto;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<div class="shell">
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">RAG//</span>
+      <span class="brand-name">enterprise doc index</span>
+    </div>
+
+    <!-- Login -->
+    <div id="loginPanel">
+      <div class="panel-label">Session</div>
+      <div class="field">
+        <label for="loginUser">Utilisateur</label>
+        <input id="loginUser" type="text" placeholder="alice" autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="loginPass">Mot de passe</label>
+        <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary btn-block" id="loginBtn">Se connecter</button>
+      <div class="error-msg" id="loginError"></div>
+      <div class="composer-hint" style="margin-top:10px;">démo : alice/alice123 · bob/bob123 · admin/admin123</div>
+    </div>
+
+    <!-- User badge (post-login) -->
+    <div id="userPanel" style="display:none;">
+      <div class="panel-label">Session</div>
+      <div class="user-badge">
+        <div>
+          <div class="user-badge-name" id="userName">—</div>
+          <div class="user-badge-dept" id="userDept">—</div>
+        </div>
+        <button class="btn btn-ghost" id="logoutBtn" title="Déconnexion">↩</button>
+      </div>
+    </div>
+
+    <!-- Upload -->
+    <div id="uploadPanel" style="display:none;">
+      <div class="panel-label">Ingestion</div>
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="fileInput" accept="application/pdf">
+        <span id="dropzoneLabel">Déposer un PDF ou cliquer pour parcourir</span>
+      </label>
+      <div class="doc-list" id="docList"></div>
+    </div>
+
+    <div class="api-config">
+      <div class="panel-label">Connexion API</div>
+      <div class="field">
+        <input id="apiBase" type="text" value="http://localhost:8000">
+      </div>
+      <div class="api-status">
+        <span class="dot" id="apiDot"></span>
+        <span id="apiStatusText">non vérifié</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <div class="topbar">
+      <div class="topbar-title">Console de requête — <strong id="topbarDept">non connecté</strong></div>
+    </div>
+
+    <div class="stream" id="stream">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-state-mark">◇</div>
+        <p>Connecte-toi, indexe un ou plusieurs PDF, puis pose une question. Les réponses sont ancrées dans le contenu indexé — sources citées à chaque fois.</p>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div id="composerLocked" class="locked-notice" style="display:none;">Connecte-toi pour interroger les documents.</div>
+      <div id="composerActive" style="display:none;">
+        <div class="composer-row">
+          <input id="questionInput" type="text" placeholder="Poser une question sur les documents indexés…">
+          <button class="btn btn-primary" id="askBtn">Envoyer</button>
+        </div>
+        <div class="composer-hint">flux en direct depuis Ollama · sources récupérées via le cache Redis</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    token: localStorage.getItem('rag_token') || null,
+    username: localStorage.getItem('rag_username') || null,
+    department: localStorage.getItem('rag_department') || null,
+  };
+
+  const apiBaseInput = $('apiBase');
+  apiBaseInput.value = localStorage.getItem('rag_api_base') || apiBaseInput.value;
+  apiBaseInput.addEventListener('change', () => {
+    localStorage.setItem('rag_api_base', apiBaseInput.value);
+    checkHealth();
+  });
+  const apiBase = () => apiBaseInput.value.replace(/\/$/, '');
+
+  // ---------- Health check ----------
+  async function checkHealth() {
+    const dot = $('apiDot'), text = $('apiStatusText');
+    try {
+      const res = await fetch(`${apiBase()}/health`);
+      if (!res.ok) throw new Error();
+      dot.className = 'dot ok';
+      text.textContent = 'API connectée';
+    } catch {
+      dot.className = 'dot down';
+      text.textContent = 'API injoignable';
+    }
+  }
+  checkHealth();
+  setInterval(checkHealth, 15000);
+
+  // ---------- Session UI ----------
+  function renderSession() {
+    if (state.token) {
+      $('loginPanel').style.display = 'none';
+      $('userPanel').style.display = 'block';
+      $('uploadPanel').style.display = 'block';
+      $('composerLocked').style.display = 'none';
+      $('composerActive').style.display = 'block';
+      $('userName').textContent = state.username;
+      $('userDept').textContent = state.department ? `dept · ${state.department}` : 'accès total';
+      $('topbarDept').textContent = state.department ? `${state.username} · ${state.department}` : `${state.username} · tous départements`;
+    } else {
+      $('loginPanel').style.display = 'block';
+      $('userPanel').style.display = 'none';
+      $('uploadPanel').style.display = 'none';
+      $('composerLocked').style.display = 'block';
+      $('composerActive').style.display = 'none';
+      $('topbarDept').textContent = 'non connecté';
+    }
+  }
+  renderSession();
+
+  // ---------- Login ----------
+  $('loginBtn').addEventListener('click', login);
+  [$('loginUser'), $('loginPass')].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') login(); }));
+
+  async function login() {
+    const username = $('loginUser').value.trim();
+    const password = $('loginPass').value;
+    const errEl = $('loginError');
+    errEl.classList.remove('visible');
+
+    if (!username || !password) {
+      errEl.textContent = "Identifiant et mot de passe requis.";
+      errEl.classList.add('visible');
+      return;
+    }
+
+    try {
+      const body = new URLSearchParams({ username, password });
+      const res = await fetch(`${apiBase()}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      });
+      if (!res.ok) throw new Error('Identifiants invalides.');
+      const data = await res.json();
+
+      state.token = data.access_token;
+      localStorage.setItem('rag_token', state.token);
+
+      const meRes = await fetch(`${apiBase()}/auth/me`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      const me = await meRes.json();
+      state.username = me.username;
+      state.department = me.department;
+      localStorage.setItem('rag_username', state.username);
+      localStorage.setItem('rag_department', state.department || '');
+
+      renderSession();
+    } catch (e) {
+      errEl.textContent = e.message || "Échec de la connexion.";
+      errEl.classList.add('visible');
+    }
+  }
+
+  $('logoutBtn').addEventListener('click', () => {
+    state.token = null; state.username = null; state.department = null;
+    localStorage.removeItem('rag_token'); localStorage.removeItem('rag_username'); localStorage.removeItem('rag_department');
+    renderSession();
+  });
+
+  // ---------- Upload ----------
+  const dropzone = $('dropzone'), fileInput = $('fileInput');
+  ['dragover'].forEach(evt => dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.add('dragover'); }));
+  ['dragleave', 'drop'].forEach(evt => dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
+  dropzone.addEventListener('drop', e => { if (e.dataTransfer.files[0]) handleUpload(e.dataTransfer.files[0]); });
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleUpload(fileInput.files[0]); });
+
+  async function handleUpload(file) {
+    if (file.type !== 'application/pdf') { alert('Seuls les fichiers PDF sont acceptés.'); return; }
+
+    const item = document.createElement('div');
+    item.className = 'doc-item';
+    item.innerHTML = `<span class="doc-item-name">${file.name}</span><span class="doc-status processing">upload</span>`;
+    $('docList').prepend(item);
+    const statusEl = item.querySelector('.doc-status');
+
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch(`${apiBase()}/documents/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${state.token}` },
+        body: form,
+      });
+      if (!res.ok) throw new Error((await res.json()).detail || 'Échec de l\'upload.');
+      const data = await res.json();
+      statusEl.textContent = 'indexation';
+      pollStatus(data.document_id, statusEl);
+    } catch (e) {
+      statusEl.textContent = 'échec';
+      statusEl.className = 'doc-status failed';
+      statusEl.title = e.message;
+    }
+  }
+
+  async function pollStatus(id, statusEl) {
+    try {
+      const res = await fetch(`${apiBase()}/documents/status/${id}`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      const data = await res.json();
+      if (data.status === 'indexed') {
+        statusEl.textContent = `${data.chunks_indexed} chunks`;
+        statusEl.className = 'doc-status indexed';
+      } else if (data.status === 'failed') {
+        statusEl.textContent = 'échec';
+        statusEl.className = 'doc-status failed';
+        statusEl.title = data.error || '';
+      } else {
+        setTimeout(() => pollStatus(id, statusEl), 1500);
+      }
+    } catch {
+      statusEl.textContent = 'erreur';
+      statusEl.className = 'doc-status failed';
+    }
+  }
+
+  // ---------- Query ----------
+  const questionInput = $('questionInput'), askBtn = $('askBtn'), streamEl = $('stream');
+  askBtn.addEventListener('click', ask);
+  questionInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !askBtn.disabled) ask(); });
+
+  function scrollToBottom() { streamEl.scrollTop = streamEl.scrollHeight; }
+
+  function appendUserMessage(text) {
+    $('emptyState')?.remove();
+    const msg = document.createElement('div');
+    msg.className = 'msg msg-user';
+    msg.innerHTML = `<div class="msg-bubble"></div>`;
+    msg.querySelector('.msg-bubble').textContent = text;
+    streamEl.appendChild(msg);
+    scrollToBottom();
+  }
+
+  function appendAssistantMessage() {
+    const msg = document.createElement('div');
+    msg.className = 'msg msg-assistant';
+    msg.innerHTML = `<div class="msg-bubble"><span class="answer-text"></span><span class="cursor"></span></div>
+                      <div class="cache-badge">⟳ servi depuis le cache</div>
+                      <div class="sources"></div>`;
+    streamEl.appendChild(msg);
+    scrollToBottom();
+    return msg;
+  }
+
+  async function ask() {
+    const question = questionInput.value.trim();
+    if (!question) return;
+    questionInput.value = '';
+    askBtn.disabled = true;
+
+    appendUserMessage(question);
+    const msgEl = appendAssistantMessage();
+    const answerText = msgEl.querySelector('.answer-text');
+    const cursor = msgEl.querySelector('.cursor');
+    const sourcesEl = msgEl.querySelector('.sources');
+
+    try {
+      // 1. Réponse en streaming (appel direct au LLM, non caché)
+      const streamRes = await fetch(`${apiBase()}/query/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` },
+        body: JSON.stringify({ question }),
+      });
+      if (!streamRes.ok) throw new Error((await streamRes.json()).detail || 'Échec de la requête.');
+
+      const reader = streamRes.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        answerText.textContent += decoder.decode(value, { stream: true });
+        scrollToBottom();
+      }
+      cursor.remove();
+
+      // 2. Récupération des sources — même question = coup de cache Redis, quasi instantané
+      const finalRes = await fetch(`${apiBase()}/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` },
+        body: JSON.stringify({ question }),
+      });
+      const data = await finalRes.json();
+
+      if (data.cached) msgEl.querySelector('.cache-badge').classList.add('visible');
+
+      if (data.sources && data.sources.length) {
+        const label = document.createElement('div');
+        label.className = 'sources-label';
+        label.textContent = `${data.sources.length} source${data.sources.length > 1 ? 's' : ''}`;
+        sourcesEl.appendChild(label);
+
+        data.sources.forEach((s, i) => {
+          const pct = Math.max(4, Math.min(100, Math.round(s.score * 100)));
+          const card = document.createElement('div');
+          card.className = 'source-card';
+          card.style.animationDelay = `${i * 60}ms`;
+          card.innerHTML = `
+            <span class="source-doc">${s.document_name}</span>
+            <span class="source-page">${s.page_number ? 'p.' + s.page_number : ''}</span>
+            <span class="source-excerpt">${s.excerpt}</span>
+            <span class="source-score"><span class="source-score-fill" style="width:${pct}%"></span></span>
+          `;
+          sourcesEl.appendChild(card);
+        });
+      }
+      scrollToBottom();
+    } catch (e) {
+      cursor.remove();
+      answerText.textContent = `⚠ ${e.message || 'Une erreur est survenue.'}`;
+    } finally {
+      askBtn.disabled = false;
+      questionInput.focus();
+    }
+  }
+})();
+</script>
+</body>
+</html>
