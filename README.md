@@ -1,172 +1,165 @@
 # RAG Enterprise API
 
-Système RAG (Retrieval-Augmented Generation) pour interroger des documents d'entreprise
-(PDF, tableaux) via un LLM, avec une architecture asynchrone.
+A RAG (Retrieval-Augmented Generation) system for querying enterprise documents
+(PDFs, tables) via an LLM, built with an asynchronous architecture.
 
 ## Stack
 
-- **API** : FastAPI (async)
-- **Base vectorielle** : Qdrant
-- **Cache** : Redis
-- **LLM & Embeddings** : Ollama (open-source, local) — `llama3.1` + `nomic-embed-text`
+- **API**: FastAPI (async)
+- **Vector store**: Qdrant
+- **Cache**: Redis
+- **LLM & Embeddings**: Ollama (open-source, local) — `llama3.1` + `nomic-embed-text`
 
-## Démarrage rapide
+## Quick start
 
-### 1. Lancer les services (Qdrant, Redis, Ollama)
+### 1. Start the supporting services (Qdrant, Redis, Ollama)
 
 ```bash
 docker compose up -d
 ```
 
-### 2. Télécharger les modèles Ollama (première fois uniquement)
+### 2. Pull the Ollama models (first time only)
 
 ```bash
 docker exec -it rag_ollama ollama pull llama3.1
 docker exec -it rag_ollama ollama pull nomic-embed-text
 ```
 
-### 3. Installer les dépendances Python
+### 3. Install Python dependencies
 
 ```bash
 python -m venv venv
-source venv/bin/activate  # Windows : venv\Scripts\activate
+source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 4. Configurer l'environnement
+### 4. Configure the environment
 
 ```bash
 cp .env.example .env
 ```
 
-### 5. Lancer l'API
+### 5. Launch the API
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-L'API est disponible sur http://localhost:8000, la doc interactive sur http://localhost:8000/docs
+The API is available at http://localhost:8000, interactive docs at http://localhost:8000/docs
 
-## Structure du projet
+## Project structure
 
 ```
 app/
-├── main.py              # point d'entrée FastAPI
+├── main.py              # FastAPI entry point
 ├── core/
-│   └── config.py        # configuration centralisée (.env)
+│   └── config.py        # centralized configuration (.env)
 ├── api/routes/           # endpoints (documents, query, ...)
-├── services/              # logique métier (chunking, embeddings, retrieval, cache...)
-├── models/                # schémas Pydantic
-└── utils/                 # fonctions utilitaires
+├── services/              # business logic (chunking, embeddings, retrieval, cache...)
+├── models/                # Pydantic schemas
+└── utils/                 # utility functions
 ```
 
-## Endpoints disponibles
+## Available endpoints
 
 ### `POST /documents/upload`
-Upload un PDF (multipart/form-data, champ `file`). Lance l'ingestion en arrière-plan
-(extraction texte + tableaux → chunking sémantique → embeddings → indexation Qdrant)
-et retourne immédiatement un `document_id` de suivi (202 Accepted).
+Upload a PDF (multipart/form-data, `file` field). Starts ingestion in the background
+(text + table extraction → semantic chunking → embeddings → Qdrant indexing)
+and immediately returns a tracking `document_id` (202 Accepted).
 
 ```bash
 curl -X POST http://localhost:8000/documents/upload \
-  -F "file=@/chemin/vers/mon_document.pdf"
+  -F "file=@/path/to/my_document.pdf"
 ```
 
 ### `GET /documents/status/{document_id}`
-Consulte l'état d'avancement de l'ingestion (`processing`, `indexed`, `failed`),
-avec le nombre de chunks indexés, de pages traitées et de tableaux détectés.
+Checks ingestion progress (`processing`, `indexed`, `failed`), along with the
+number of chunks indexed, pages processed, and tables detected.
 
 ```bash
 curl http://localhost:8000/documents/status/<document_id>
 ```
 
 ### `POST /query`
-Interroge les documents indexés : recherche vectorielle dans Qdrant + génération de réponse
-complète par le LLM, avec les sources utilisées (nom du document, page, score de pertinence).
+Queries the indexed documents: vector search in Qdrant + full response generation
+by the LLM, with the sources used (document name, page, relevance score).
 
 ```bash
 curl -X POST http://localhost:8000/query \
   -H "Content-Type: application/json" \
-  -d '{"question": "Quelle est la politique de remboursement ?"}'
+  -d '{"question": "What is the refund policy?"}'
 ```
 
 ### `POST /query/stream`
-Même pipeline, mais la réponse du LLM est streamée token par token (idéal pour un affichage
-progressif type "chat" côté frontend).
+Same pipeline, but the LLM response is streamed token by token (ideal for a
+progressive "chat"-style display on the frontend).
 
 ```bash
 curl -N -X POST http://localhost:8000/query/stream \
   -H "Content-Type: application/json" \
-  -d '{"question": "Quelle est la politique de remboursement ?"}'
+  -d '{"question": "What is the refund policy?"}'
 ```
 
-Le premier appel interroge Qdrant + le LLM. Un appel identique dans l'heure qui suit
-(`CACHE_TTL_SECONDS`, 3600s par défaut) est servi directement depuis Redis (`"cached": true`
-dans la réponse), sans re-solliciter le LLM.
+The first call queries Qdrant + the LLM. An identical call within the following hour
+(`CACHE_TTL_SECONDS`, 3600s by default) is served directly from Redis (`"cached": true`
+in the response), without re-hitting the LLM.
 
 ### `DELETE /query/cache`
-Vide le cache manuellement (utile après une ré-indexation massive). Le cache est aussi
-invalidé **automatiquement** à chaque nouveau document indexé.
+Clears the cache manually (useful after a large re-indexing run). The cache is also
+invalidated **automatically** every time a new document is indexed.
 
-## Authentification & contrôle d'accès
+## Authentication & access control
 
-Tous les endpoints `/documents/*` et `/query/*` nécessitent un JWT. Le token est obtenu
-via `/auth/login`, puis passé dans le header `Authorization: Bearer <token>`.
+All `/documents/*` and `/query/*` endpoints require a JWT. The token is obtained
+via `/auth/login`, then passed in the `Authorization: Bearer <token>` header.
 
-**Utilisateurs de démonstration** (voir `app/services/user_store.py` — à remplacer par une
-vraie base en production) :
+**Demo users** (see `app/services/user_store.py` — replace with a real
+database in production):
 
-| Utilisateur | Mot de passe | Département | Accès |
+| User | Password | Department | Access |
 |---|---|---|---|
-| `alice` | `alice123` | `rh` | Documents RH uniquement |
-| `bob` | `bob123` | `finance` | Documents Finance uniquement |
-| `admin` | `admin123` | *(aucun)* | Tous les documents + vidage du cache |
+| `alice` | `alice123` | `rh` | HR documents only |
+| `bob` | `bob123` | `finance` | Finance documents only |
+| `admin` | `admin123` | *(none)* | All documents + cache clearing |
 
 ```bash
-# 1. Se connecter et récupérer un token
+# 1. Log in and get a token
 curl -X POST http://localhost:8000/auth/login \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=alice&password=alice123"
 
-# 2. Utiliser le token pour uploader ou interroger des documents
+# 2. Use the token to upload or query documents
 curl -X POST http://localhost:8000/documents/upload \
   -H "Authorization: Bearer <token>" \
-  -F "file=@mon_document.pdf"
+  -F "file=@my_document.pdf"
 ```
 
-Le département d'un utilisateur est **imposé côté serveur** (jamais fait confiance à ce
-que le client envoie) : un document uploadé par `alice` est automatiquement tagué
-`department=rh`, et ses requêtes sont automatiquement filtrées sur `department=rh` —
-elle ne peut donc jamais voir les documents de `bob`.
+A user's department is **enforced server-side** (the client's input is never trusted):
+a document uploaded by `alice` is automatically tagged `department=rh`, and her
+queries are automatically filtered to `department=rh` — so she can never see `bob`'s
+documents.
 
-## Frontend de démo
+## Demo frontend
 
-Un petit frontend statique (`frontend/index.html`, pas de build nécessaire) permet de tester
-tout le pipeline dans le navigateur : connexion, upload de PDF avec suivi de l'indexation,
-questions avec réponse en streaming et sources citées (score de pertinence, page, extrait).
+A small static frontend (`frontend/index.html`, no build required) lets you test
+the whole pipeline in the browser: login, PDF upload with indexing progress,
+questions with a streamed response and cited sources (relevance score, page, excerpt).
 
 ```bash
-# Avec l'API déjà lancée (voir Démarrage rapide) :
-open frontend/index.html   # ou double-clic, ou python -m http.server dans frontend/
+# With the API already running (see Quick start):
+open frontend/index.html   # or double-click, or python -m http.server inside frontend/
 ```
 
-Par défaut il pointe vers `http://localhost:8000` (modifiable dans le champ "Connexion API"
-en bas de la barre latérale). Connecte-toi avec l'un des comptes de démo listés ci-dessus.
+By default it points to `http://localhost:8000` (editable in the "API connection"
+field at the bottom of the sidebar). Log in with one of the demo accounts above.
 
-## Dépannage
+## Troubleshooting
 
-**`AttributeError: module 'bcrypt' has no attribute '__about__'` ou `password cannot be longer than 72 bytes`**
-au démarrage de l'API : incompatibilité connue entre `passlib==1.7.4` et `bcrypt>=4.1`.
-Le `requirements.txt` épingle déjà `bcrypt==4.0.1` pour l'éviter — si l'erreur apparaît,
-c'est que l'environnement a été installé avant cette fixation. Corrige avec :
+**`AttributeError: module 'bcrypt' has no attribute '__about__'` or `password cannot be longer than 72 bytes`**
+on API startup: a known incompatibility between `passlib==1.7.4` and `bcrypt>=4.1`.
+`requirements.txt` already pins `bcrypt==4.0.1` to avoid this — if the error shows up,
+your environment was installed before that pin was added. Fix with:
 ```bash
 pip install "bcrypt==4.0.1" --force-reinstall
 ```
 
-## Roadmap du projet
-
-- [x] Étape 1 — Squelette du projet
-- [x] Étape 2 — Ingestion de documents (upload, extraction PDF/tableaux, chunking, embeddings, indexation Qdrant)
-- [x] Étape 3 — Pipeline de requête RAG (recherche vectorielle + appel LLM, streaming)
-- [x] Étape 4 — Cache Redis (requête/réponse, invalidation automatique à l'indexation)
-- [x] Étape 5 — Sécurité (JWT + contrôle d'accès par document/département)
